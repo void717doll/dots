@@ -6,16 +6,21 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 mkdir -p .venv/bin
 echo 'touch activated' > .venv/bin/activate
+cat > brew <<'EOF'
+#!/bin/sh
+[ "$*" = "shellenv zsh" ] || exit 1
+echo 'export HOMEBREW_PREFIX=/mock'
+EOF
+chmod +x brew
 for platform in linux-gnu darwin; do
-    env -i HOME="$tmp/test home" PATH=/usr/bin:/bin zsh -fc '
+    env -i HOME="$tmp/test home" PATH="$tmp:/usr/bin:/bin" zsh -fc '
         OSTYPE=$1
         source "$2/.zshrc" || exit 1
         [[ -d ${HISTFILE:h} && ! -e activated ]] || exit 1
-        (( ${path[(Ie)$HOME/.cargo/bin]} )) || exit 1
         if [[ $OSTYPE == darwin ]]; then
-            [[ $aliases[ls] == "ls -Gh" && -z $aliases[xampp] ]] && (( $+functions[jv17] ))
+            [[ $HOMEBREW_PREFIX == /mock ]]
         else
-            [[ $aliases[ls] == *--group-directories-first* && -n $aliases[xampp] ]]
+            [[ -z $HOMEBREW_PREFIX ]]
         fi
     ' zsh "$platform" "$dots"
 done

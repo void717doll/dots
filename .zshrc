@@ -1,6 +1,6 @@
 typeset -U path
-if [[ $OSTYPE == darwin* ]] && ! command -v brew >/dev/null; then
-    for brew_bin in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+if [[ $OSTYPE == darwin* ]]; then
+    for brew_bin in "${commands[brew]}" /opt/homebrew/bin/brew /usr/local/bin/brew; do
         if [[ -x $brew_bin ]]; then
             eval "$("$brew_bin" shellenv zsh)"
             break
