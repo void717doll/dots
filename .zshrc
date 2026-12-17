@@ -1,77 +1,74 @@
-#/bin/sh
+typeset -U path
+if [[ $OSTYPE == darwin* ]] && ! command -v brew >/dev/null; then
+    for brew_bin in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+        if [[ -x $brew_bin ]]; then
+            eval "$("$brew_bin" shellenv zsh)"
+            break
+        fi
+    done
+    unset brew_bin
+fi
 
-
-
-if command -v ruby >/dev/null ; then
-export GEM_HOME="$(ruby -e 'puts Gem.user_dir')"
-export PATH="$PATH:$GEM_HOME/bin:/home/xen/.cargo/bin"
-else fi
+if command -v ruby >/dev/null && GEM_HOME=$(ruby -rrubygems -e 'puts Gem.user_dir'); then
+    export GEM_HOME
+    path+=("$GEM_HOME/bin")
+fi
 
 export NVM_DIR="$HOME/.nvm"
-[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"  # This loads nvm
-[ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
+[[ -s $NVM_DIR/nvm.sh ]] && source "$NVM_DIR/nvm.sh"
+[[ -s $NVM_DIR/bash_completion ]] && source "$NVM_DIR/bash_completion"
 
-M2_HOME='/opt/apache-maven-3.6.3'
-export PLAYERGLOBAL_HOME=/opt/playerglobal
-PATH="$M2_HOME/bin:$PATH"
-export PATH=$PATH:/opt/flex-sdk/bin
-export PATH
+export BUN_INSTALL="$HOME/.bun"
+path=("$BUN_INSTALL/bin" $path "$HOME/.cargo/bin" "$HOME/.lmstudio/bin")
+if [[ -d /opt/apache-maven-3.6.3/bin ]]; then
+    M2_HOME=/opt/apache-maven-3.6.3
+    path=("$M2_HOME/bin" $path)
+fi
+[[ -d /opt/playerglobal ]] && export PLAYERGLOBAL_HOME=/opt/playerglobal
+[[ -d /opt/flex-sdk/bin ]] && path+=(/opt/flex-sdk/bin)
 
-autoload -U colors && colors
-#PROMPT="%B%{$fg[red]%}%c%{$reset_color%}$ "
-PROMPT="%B%{$fg[white]%}%{$fg[white]%}%n%{$fg[purple]%}@%{$fg[magenta]%}%M%{$fg[magenta]%} %~ %{$fg[red]%}%{$reset_color%}$%b "
+PROMPT='%B%F{white}%n%F{magenta}@%M %~ %f$%b '
 
-zshpath=$HOME/.cache/zsh
-
-
-if [ ! -d $zshpath ]; then
-mkdir $zshpath
-else fi
-
+zshpath="${XDG_CACHE_HOME:-$HOME/.cache}/zsh"
+mkdir -p "$zshpath"
 HISTSIZE=10000
 SAVEHIST=10000
-HISTFILE=$zshpath/history
+HISTFILE="$zshpath/history"
 
-alias \
-		sm="sudo make install" \
-		smu="sudo make uninstall" \
-		cx="chmod +x" \
-		ka="killall -q" \
-		sdn="sudo shutdown -h now" \
-		grep="grep --color=auto" \
-		ls="ls -hN --color=auto --group-directories-first" \
-		cp="cp -i" \
-		ds="du -s -h" \
-		neofetch="fastfetch"\
-		fch="fastfetch" \
-		xampp="sudo /opt/lampp/xampp start" \
-		jv8="/usr/lib/jvm/zulu8-ca-amd64/bin/java" \
-		jv17="/usr/lib/jvm/zulu17-ca-amd64/bin/java" \
-		jv="sudo update-alternatives --config java"
+alias sm="sudo make install"
+alias smu="sudo make uninstall"
+alias cx="chmod +x"
+alias ka="killall -q"
+alias sdn="sudo shutdown -h now"
+alias grep="grep --color=auto"
+alias cp="cp -i"
+alias ds="du -sh"
+alias neofetch="fastfetch"
+alias fch="fastfetch"
 
+if [[ $OSTYPE == darwin* ]]; then
+    alias ls="ls -Gh"
+    alias jv="/usr/libexec/java_home -V"
+    jv8() { /usr/libexec/java_home -F -v 1.8 --exec java "$@"; }
+    jv17() { /usr/libexec/java_home -F -v 17 --exec java "$@"; }
+else
+    alias ls="ls -hN --color=auto --group-directories-first"
+    alias xampp="sudo /opt/lampp/xampp start"
+    alias jv8="/usr/lib/jvm/zulu8-ca-amd64/bin/java"
+    alias jv17="/usr/lib/jvm/zulu17-ca-amd64/bin/java"
+    alias jv="sudo update-alternatives --config java"
+fi
 
 autoload -U compinit
 zmodload zsh/complist
 compinit
 _comp_options+=(globdots)
 
-# bun completions
-[ -s "/home/xen/.bun/_bun" ] && source "/home/xen/.bun/_bun"
+[[ -s $BUN_INSTALL/_bun ]] && source "$BUN_INSTALL/_bun"
+forge_completion="$HOME/client/node_modules/tabtab/.completions/electron-forge.zsh"
+[[ -f $forge_completion ]] && source "$forge_completion"
+unset forge_completion
 
-# bun
-export BUN_INSTALL="$HOME/.bun"
-export PATH="$BUN_INSTALL/bin:$PATH"
-
-
-if [ -f "./.venv/bin/activate" ]; then
-  source "./.venv/bin/activate"
+if [[ -f $HOME/.zshrc.local ]]; then
+    source "$HOME/.zshrc.local"
 fi
-
-
-# tabtab source for electron-forge package
-# uninstall by removing these lines or running `tabtab uninstall electron-forge`
-[[ -f /home/mia/client/node_modules/tabtab/.completions/electron-forge.zsh ]] && . /home/mia/client/node_modules/tabtab/.completions/electron-forge.zsh
-# Added by LM Studio CLI (lms)
-export PATH="$PATH:/home/mia/.lmstudio/bin"
-# End of LM Studio CLI section
-
