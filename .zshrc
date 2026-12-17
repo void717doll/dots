@@ -35,6 +35,10 @@ HISTSIZE=10000
 SAVEHIST=10000
 HISTFILE="$zshpath/history"
 
+dots_bin="${${(%):-%x}:A:h}/dots"
+[[ -x $dots_bin ]] && alias dots="${(q)dots_bin}"
+unset dots_bin
+
 alias sm="sudo make install"
 alias smu="sudo make uninstall"
 alias cx="chmod +x"

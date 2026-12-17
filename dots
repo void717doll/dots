@@ -1,0 +1,137 @@
+#!/bin/zsh -f
+set -eu
+umask 077
+
+fail() {
+    print -u2 -- "$1"
+    exit 1
+}
+
+action=${1:-}
+[[ $# == 1 && $action == (apply|check|restore) ]] || fail "usage: dots apply|check|restore"
+state=${XDG_STATE_HOME:-$HOME/.local/state}/dots
+platform=$(uname -s)
+backup=$state/$platform
+if [[ $action == restore ]]; then
+    [[ -f $backup ]] || fail "no saved associations"
+elif [[ $action == apply ]]; then
+    [[ ! -e $backup ]] || fail "already applied, run dots restore first"
+fi
+
+missing=0
+need() {
+    print -u2 -- "missing: $1"
+    missing=1
+}
+
+if [[ $platform == Linux ]]; then
+    config=${XDG_CONFIG_HOME:-$HOME/.config}
+    file=$config/mimeapps.list
+    dirs=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}
+    roots=("${XDG_DATA_HOME:-$HOME/.local/share}" "${(@s/:/)dirs}")
+    databases=()
+    desktop=''
+    for root in "${roots[@]}"; do
+        [[ -f $root/mime/types ]] && databases+=("$root/mime/types")
+        if [[ -z $desktop && -f $root/applications/mpv.desktop ]]; then
+            desktop=$root/applications/mpv.desktop
+        fi
+    done
+    if [[ $action != restore ]]; then
+        (( $+commands[xdg-mime] )) || need xdg-mime
+        (( $+commands[mpv] )) || need mpv
+        [[ -n $desktop ]] || need mpv.desktop
+        (( $#databases )) || need shared-mime-info
+    fi
+elif [[ $platform == Darwin ]]; then
+    if (( ! $+commands[duti] )); then
+        if [[ $action != check ]] && (( $+commands[brew] )); then
+            brew install duti
+            rehash
+        fi
+        (( $+commands[duti] )) || need "duti (brew install duti)"
+    fi
+    if [[ $action != restore ]]; then
+        bundle=$(osascript -e 'id of application "mpv"' 2>/dev/null) || bundle=''
+        [[ -n $bundle ]] || need "mpv.app"
+    fi
+else
+    fail "unsupported system: $platform"
+fi
+(( ! missing )) || exit 1
+if [[ $action == check ]]; then
+    print "mpv and association tools found"
+    exit 0
+fi
+
+mkdir -p "$state"
+work=$(mktemp -d "$state/tmp.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+if [[ $platform == Linux ]]; then
+    mkdir -p "$config"
+    file=${file:A}
+    [[ ! -f $file ]] || cp "$file" "$work/mimeapps.list"
+    touch "$work/mimeapps.list"
+    if [[ $action == apply ]]; then
+        # stage xdg-mime changes away from the live desktop until they succeed
+        types=$( { cat "${databases[@]}"; sed -n 's/^MimeType=//p' "$desktop" | tr ';' '\n'; } |
+            grep -E '^(audio|image|video)/|^application/(ogg|x-matroska|vnd.apple.mpegurl)$' | sort -u)
+        awk -F= '
+            FILENAME == "-" { old[$0]=$0 "="; next }
+            /^\[/ { defaults = ($0 == "[Default Applications]") }
+            defaults && $1 in old { old[$1]=$0 }
+            END { for (type in old) print old[type] }
+        ' - "$work/mimeapps.list" <<< "$types" > "$work/original"
+        env -i PATH="$PATH" HOME="$work" XDG_CONFIG_HOME="$work" XDG_CURRENT_DESKTOP=generic \
+            xdg-mime default mpv.desktop "${(@f)types}"
+        grep -q '^image/png=mpv.desktop' "$work/mimeapps.list" || fail "xdg-mime did not set defaults"
+        ln "$work/original" "$backup"
+    else
+        # restore only media entries still assigned to mpv, keeping other edits
+        awk -F= '
+            FILENAME == ARGV[1] { old[$1]=$0; next }
+            /^\[/ { defaults = ($0 == "[Default Applications]") }
+            defaults && $1 in old && $2 ~ /^mpv[.]desktop;?$/ {
+                if (old[$1] != $1 "=") print old[$1]
+                next
+            }
+            { print }
+        ' "$backup" "$work/mimeapps.list" > "$work/restored"
+        mv "$work/restored" "$work/mimeapps.list"
+    fi
+    mv "$work/mimeapps.list" "$file"
+else
+    if [[ $action == apply ]]; then
+        extensions=(
+            aac ac3 aif aiff alac amr ape au caf dts flac m4a m4b mid midi mp2 mp3 oga ogg opus wav wma wv
+            avif bmp gif heic heif ico jfif jpeg jpg jxl png ppm psd svg tif tiff webp
+            3gp 3g2 avi dv flv m2ts m4v mkv mov mp4 mpeg mpg mts ogv rm rmvb vob webm wmv
+        )
+        # snapshot every extension before changing any shared type
+        for ext in $extensions; do
+            if info=$(duti -x "$ext" 2>/dev/null) && [[ $info == *$'\n'* ]]; then
+                previous=${info##*$'\n'}
+                [[ $previous == "$bundle" ]] || print -r -- "$ext $previous" >> "$work/original"
+            else
+                print -u2 "skipped .$ext (unknown previous app)"
+            fi
+        done
+        [[ -s $work/original ]] || fail "no restorable changes found"
+        ln "$work/original" "$backup"
+    fi
+    while read -r ext previous; do
+        if [[ $action == apply ]]; then
+            duti -s "$bundle" ".$ext" viewer
+        else
+            duti -s "$previous" ".$ext" viewer
+        fi
+    done < "$backup"
+fi
+
+if [[ $action == restore ]]; then
+    rm "$backup"
+    print "restored media associations"
+else
+    print "set media defaults to mpv"
+fi
